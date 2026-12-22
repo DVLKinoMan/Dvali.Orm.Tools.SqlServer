@@ -118,11 +118,27 @@ dbFirstCommand.SetHandler(async context =>
             .Select(table => ((string?)null, table)).ToArray());
 });
 
+var controllersProjectOption = new Option<string?>("--project", "Project directory containing entity classes; defaults to the current project");
+var controllersStartupProjectOption = new Option<string?>("--startup-project", "Application project where controllers are generated; defaults to --project");
+var addControllersCommand = new Command("add-controllers", "Generate or update custom controllers for entity classes")
+{
+    controllersProjectOption,
+    controllersStartupProjectOption
+};
+addControllersCommand.SetHandler(async context =>
+{
+    var entityProjectDirectory = FindProjectDirectory(context.ParseResult.GetValueForOption(controllersProjectOption));
+    var startupProjectDirectory = FindProjectDirectory(
+        context.ParseResult.GetValueForOption(controllersStartupProjectOption) ?? entityProjectDirectory);
+    await ControllerCodeGenerator.GenerateAsync(FindEntitiesDirectory(entityProjectDirectory), startupProjectDirectory);
+});
+
 var rootCommand = new RootCommand("DvlSql SQL Server code-first and database-first tools")
 {
     codeFirstCommand,
     runCommand,
-    dbFirstCommand
+    dbFirstCommand,
+    addControllersCommand
 };
 return await rootCommand.InvokeAsync(args.Length == 0 ? new[] { "--help" } : args);
 
