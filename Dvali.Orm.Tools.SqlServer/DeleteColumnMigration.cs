@@ -30,9 +30,8 @@ internal static class DeleteColumnMigration
         if (classes.Length != 1)
             throw new InvalidOperationException($"Expected exactly one entity class named '{entityName}', found {classes.Length}.");
         var (entityPath, entityClass) = classes[0];
-        if (Path.GetRelativePath(entitiesDirectory, entityPath).Split(Path.DirectorySeparatorChar).First() == ".." ||
-            Path.GetFileNameWithoutExtension(entityPath) != entityName)
-            throw new InvalidOperationException($"Entity '{entityName}' must be in the entities directory and in a file named '{entityName}.cs'.");
+        if (Path.GetRelativePath(entitiesDirectory, entityPath).Split(Path.DirectorySeparatorChar).First() == "..")
+            throw new InvalidOperationException($"Entity '{entityName}' must be in the entities directory.");
 
         var properties = entityClass.Members.OfType<PropertyDeclarationSyntax>().Where(property => property.Identifier.ValueText == propertyName).ToArray();
         if (properties.Length != 1)
@@ -80,15 +79,15 @@ internal static class DeleteColumnMigration
         return new Plan(entityName, propertyName, qualifiedName, changes, previousTable, previousColumn);
     }
 
-    public static string GenerateBody(Plan plan, List<DvlSqlCreateTableExpression> previousTables,
-        List<DvlSqlCreateTableExpression> currentTables, ICodeBuilder builder)
+    public static string GenerateBody(Plan plan, ICodeBuilder builder)
     {
         var column = plan.PreviousColumn;
         foreach (var constraint in new[] { column.ForeignKeyExpression?.Name, column.DefaultExpression?.Name, column.UniqueExpression?.Name }.Where(name => name is not null).Distinct())
             new DvlSqlAlterTableExpression(plan.PreviousTable.Name, plan.PreviousTable.AssociatedName)
             { DropConstraintExpression = new DvlSqlDropConstraintExpression(constraint!) }.Visit(builder);
-        var body = previousTables.GetMigrationCode(currentTables, builder);
-        return RewriteNameofs(CSharpSyntaxTree.ParseText(body).GetRoot(), plan.EntityName, plan.PropertyName, plan.QualifiedEntityName);
+        new DvlSqlAlterTableExpression(plan.PreviousTable.Name, plan.PreviousTable.AssociatedName)
+        { DropColumnExpression = new DvlSqlDropColumnExpression(column.Name, column.AssociatedName) }.Visit(builder);
+        return RewriteNameofs(CSharpSyntaxTree.ParseText(builder.ToString()).GetRoot(), plan.EntityName, plan.PropertyName, plan.QualifiedEntityName);
     }
 
     public static void Apply(Plan plan, string migrationPath, string migrationSource, string snapshotPath, string snapshotSource)

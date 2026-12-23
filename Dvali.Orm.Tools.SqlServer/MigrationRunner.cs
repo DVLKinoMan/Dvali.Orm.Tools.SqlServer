@@ -6,6 +6,20 @@ using DvlSql.Domain;
 using DvlSql.Extensions;
 using DvlSql.SqlServer;
 
+internal sealed class MigrationHistory
+{
+    public const string TableName = "_MigrationHistories";
+    public string Name { get; set; } = string.Empty;
+    public MigrationHistoryStatus Status { get; set; } = MigrationHistoryStatus.Pending;
+}
+
+internal enum MigrationHistoryStatus
+{
+    Applied = 0,
+    Roolbacked = 1,
+    Pending = 2
+}
+
 internal static class MigrationRunner
 {
     public static async Task RunAsync(string projectDirectory, string connectionString)
@@ -78,9 +92,7 @@ internal static class MigrationRunner
             .ExecuteAsync();
     }
 
-    private static string GetHistoryEntityName() =>
-        typeof(MigrationHistory).GetCustomAttribute<NameAttribute>()?.Name
-        ?? throw new InvalidOperationException("MigrationHistory must have a DvlSql NameAttribute.");
+    private static string GetHistoryEntityName() => MigrationHistory.TableName;
 
     private static string GetHistoryTableName() => $"dbo.{GetHistoryEntityName()}";
 

@@ -205,7 +205,7 @@ static async Task GenerateMigrationSourceAsync(
         : new List<DvlSqlCreateTableExpression>();
     var plan = deleteEntity is null ? null : DeleteColumnMigration.Prepare(projectDirectory, entitiesFolder, deleteEntity, deleteProperty!, previousTables, currentTables);
     var codeBuilder = new DvlSqlMsCodeBuilder("_transaction");
-    var migrationBody = plan is null ? previousTables.GetMigrationCode(currentTables, codeBuilder) : DeleteColumnMigration.GenerateBody(plan, previousTables, currentTables, codeBuilder);
+    var migrationBody = plan is null ? previousTables.GetMigrationCode(currentTables, codeBuilder) : DeleteColumnMigration.GenerateBody(plan, codeBuilder);
     var className = $"Migration_{timestamp:yyyyMMddHHmmss}_{ToIdentifier(migrationName)}";
     var source = $$"""
                  {{GetGeneratedFileHeader(timestamp)}}

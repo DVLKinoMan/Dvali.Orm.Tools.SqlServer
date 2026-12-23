@@ -11,7 +11,12 @@
 		<ToolCommandName>dvali</ToolCommandName>
 		<PackageId>Dvali.Orm.Tools.SqlServer</PackageId>
 		<PackageOutputPath>./nupkg</PackageOutputPath>
-		<Version>1.1.0</Version>
+		<PackageReadmeFile>README.md</PackageReadmeFile>
+		<Description>SQL Server code-first and database-first tools for DvlSql.</Description>
+		<RepositoryUrl>https://github.com/DVLKinoMan/Dvali.Orm.Tools.SqlServer</RepositoryUrl>
+		<PackageProjectUrl>https://github.com/DVLKinoMan/Dvali.Orm.Tools.SqlServer</PackageProjectUrl>
+		<PackageTags>sql-server;orm;code-generation;migrations;dotnet-tool</PackageTags>
+		<Version>1.1.2</Version>
 		<RootNamespace>Dvali.Orm.Tools.SqlServer</RootNamespace>
 	</PropertyGroup>
 
@@ -24,15 +29,20 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<Folder Include="nupkg\" />
+		<ProjectReference Include="..\..\DvlSql2\DvlSql\DvlSql.csproj" AdditionalProperties="GeneratePackageOnBuild=false" />
+		<ProjectReference Include="..\..\DvlSql2\DvlSql.Extensions\DvlSql.Extensions.csproj" AdditionalProperties="GeneratePackageOnBuild=false" />
+		<ProjectReference Include="..\..\DvlSql2\DvlSql.SqlServer\DvlSql.SqlServer.csproj" AdditionalProperties="GeneratePackageOnBuild=false" />
+		<ProjectReference Include="..\..\DvlSql.Orm2\DvlSql.Domain\DvlSql.Domain.csproj" AdditionalProperties="GeneratePackageOnBuild=false" />
 	</ItemGroup>
 
 	<ItemGroup>
-		<ProjectReference Include="..\Dvali.Orm.SqlServer\Dvali.Orm.SqlServer.csproj" />
-		<ProjectReference Include="..\DvlSql.Domain\DvlSql.Domain.csproj" />
-		<ProjectReference Include="..\..\DvlSql2\DvlSql\DvlSql.csproj" />
-		<ProjectReference Include="..\..\DvlSql2\DvlSql.Extensions\DvlSql.Extensions.csproj" />
-		<ProjectReference Include="..\..\DvlSql2\DvlSql.SqlServer\DvlSql.SqlServer.csproj" />
+		<None Include="..\README.md" Pack="true" PackagePath="\" />
 	</ItemGroup>
+
+	<ItemGroup>
+		<Folder Include="nupkg\" />
+	</ItemGroup>
+
+
 
 </Project>

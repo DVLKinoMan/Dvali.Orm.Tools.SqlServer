@@ -23,6 +23,7 @@ internal static class DbContextCodeGenerator
 
         var source = new StringBuilder();
         source.AppendLine("using Dvali.Orm;");
+        source.AppendLine("using DvlSql;");
         if (!string.IsNullOrWhiteSpace(entitiesNamespace) &&
             !string.Equals(entitiesNamespace, contextNamespace, StringComparison.Ordinal))
             source.AppendLine($"using {entitiesNamespace};");

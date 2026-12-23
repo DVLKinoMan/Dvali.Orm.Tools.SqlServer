@@ -25,6 +25,9 @@
 using System.Data;
 using System.Text;
 using DvlSql.Expressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Dvali.Orm.Tools.SqlServer;
 
@@ -95,13 +98,25 @@ public static class EntityCodeGenerator
         var dependencies = new Dictionary<string, HashSet<string>>();
 
         // First pass: collect all entity names and their content
+        var tableNamesByClass = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var filePath in entityFiles)
         {
             var content = File.ReadAllText(filePath);
-            var className = Path.GetFileNameWithoutExtension(filePath);
-            var tableName = className; // File name is typically the singularized table name
+            var declarations = CSharpSyntaxTree.ParseText(content).GetRoot().DescendantNodes()
+                .OfType<ClassDeclarationSyntax>()
+                .Where(declaration => declaration.BaseList?.Types.Any(type =>
+                    System.Text.RegularExpressions.Regex.IsMatch(type.Type.ToString(), @"(?:^|\.)DvlSqlEntityBase(?:\s*<|$)")) == true)
+                .ToArray();
+            if (declarations.Length != 1)
+                throw new InvalidOperationException($"Expected exactly one entity class in '{filePath}', found {declarations.Length}.");
 
-            entityDataByTableName[tableName] = (className, content);
+            var declaration = declarations[0];
+            var className = declaration.Identifier.ValueText;
+            var tableName = GetMappedName(declaration.AttributeLists) ?? className;
+            if (!tableNamesByClass.TryAdd(className, tableName))
+                throw new InvalidOperationException($"Multiple entity classes are named '{className}'.");
+            if (!entityDataByTableName.TryAdd(tableName, (className, content)))
+                throw new InvalidOperationException($"Multiple entities map to table '{tableName}'.");
             dependencies[tableName] = new HashSet<string>();
         }
 
@@ -116,10 +131,7 @@ public static class EntityCodeGenerator
                 var referencedClassName = match.Groups[1].Value.Trim();
                 referencedClassName = referencedClassName.Split('.').Last();
 
-                var referencedTableName = entityDataByTableName.Keys.FirstOrDefault(
-                    name => string.Equals(name, referencedClassName, StringComparison.OrdinalIgnoreCase));
-
-                if (referencedTableName is not null)
+                if (tableNamesByClass.TryGetValue(referencedClassName, out var referencedTableName))
                     dependencies[tableName].Add(referencedTableName);
             }
         }
@@ -169,7 +181,7 @@ public static class EntityCodeGenerator
         foreach (var tableName in sortedTableNames)
         {
             var (className, content) = entityDataByTableName[tableName];
-            var tableExpr = ParseEntityClassToTableExpression(tableName, className, content);
+            var tableExpr = ParseEntityClassToTableExpression(tableName, className, content, tableNamesByClass);
             result.Add(tableExpr);
         }
 
@@ -179,8 +191,13 @@ public static class EntityCodeGenerator
     private static DvlSqlCreateTableExpression ParseEntityClassToTableExpression(
         string tableName,
         string className,
-        string fileContent)
+        string fileContent,
+        IReadOnlyDictionary<string, string> tableNamesByClass)
     {
+        var declaration = CSharpSyntaxTree.ParseText(fileContent).GetRoot().DescendantNodes()
+            .OfType<ClassDeclarationSyntax>().Single(item => item.Identifier.ValueText == className);
+        var propertyNames = declaration.Members.OfType<PropertyDeclarationSyntax>()
+            .ToDictionary(property => property.Identifier.ValueText, property => GetMappedName(property.AttributeLists));
         var lines = fileContent.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
         var columns = new List<DvlSqlCreateColumnExpression>();
         var baseTypeMatch = System.Text.RegularExpressions.Regex.Match(
@@ -224,6 +241,7 @@ public static class EntityCodeGenerator
 
             var clrType = propertyMatch.Groups[1].Value;
             var propertyName = propertyMatch.Groups[2].Value;
+            var columnName = propertyNames.TryGetValue(propertyName, out var mappedName) ? mappedName ?? propertyName : propertyName;
             if (!TryMapClrTypeToSqlType(clrType, out var sqlType))
             {
                 pendingForeignKeyClass = null;
@@ -232,9 +250,11 @@ public static class EntityCodeGenerator
             }
 
             var existingColumn = columns.FirstOrDefault(
-                column => string.Equals(column.Name, propertyName, StringComparison.OrdinalIgnoreCase));
+                column => string.Equals(column.AssociatedName, propertyName, StringComparison.OrdinalIgnoreCase));
             if (existingColumn is not null)
             {
+                if (!string.Equals(existingColumn.Name, columnName, StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Mapping the inherited key '{className}.{propertyName}' to a different column is not supported.");
                 existingColumn.Type = sqlType;
                 existingColumn.IsNull = clrType.EndsWith("?", StringComparison.Ordinal);
                 pendingForeignKeyClass = null;
@@ -242,22 +262,24 @@ public static class EntityCodeGenerator
                 continue;
             }
 
-            var column = new DvlSqlCreateColumnExpression(propertyName, propertyName)
+            var column = new DvlSqlCreateColumnExpression(columnName, propertyName)
             {
                 Type = sqlType,
                 IsNull = clrType.EndsWith("?", StringComparison.Ordinal)
             };
 
             if (pendingPrimaryKey)
-                column.PrimaryKeyExpression = new DvlSqlPrimaryKeyExpression($"PK_{tableName}", propertyName);
+                column.PrimaryKeyExpression = new DvlSqlPrimaryKeyExpression($"PK_{tableName}", columnName);
 
             if (pendingForeignKeyClass is not null)
             {
+                var referencedTable = tableNamesByClass.TryGetValue(pendingForeignKeyClass, out var mappedTable)
+                    ? mappedTable : pendingForeignKeyClass;
                 column.ForeignKeyExpression = new DvlSqlForeignKeyExpression(
-                    $"FK_{tableName}_{propertyName}_{pendingForeignKeyClass}",
+                    $"FK_{tableName}_{columnName}_{referencedTable}",
                     className,
-                    propertyName,
-                    pendingForeignKeyClass,
+                    columnName,
+                    referencedTable,
                     propertyName,
                     "Id");
             }
@@ -270,6 +292,20 @@ public static class EntityCodeGenerator
         var tableExpr = new DvlSqlCreateTableExpression(tableName, className);
         tableExpr.ColumnExpressions.AddRange(columns);
         return tableExpr;
+    }
+
+    private static string? GetMappedName(SyntaxList<AttributeListSyntax> attributeLists)
+    {
+        var attributes = attributeLists.SelectMany(list => list.Attributes)
+            .Where(attribute => attribute.Name.ToString().Split('.').Last() is "Name" or "NameAttribute")
+            .ToArray();
+        if (attributes.Length == 0)
+            return null;
+        if (attributes.Length != 1 || attributes[0].ArgumentList?.Arguments.Count != 1 ||
+            attributes[0].ArgumentList!.Arguments[0].Expression is not LiteralExpressionSyntax literal ||
+            !literal.IsKind(SyntaxKind.StringLiteralExpression) || string.IsNullOrWhiteSpace(literal.Token.ValueText))
+            throw new InvalidOperationException("A Name attribute must contain one non-empty string literal.");
+        return literal.Token.ValueText;
     }
 
     private static bool TryMapClrTypeToSqlType(string clrType, out SqlDbType sqlType)
