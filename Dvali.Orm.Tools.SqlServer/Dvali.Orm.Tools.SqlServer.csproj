@@ -16,7 +16,7 @@
 		<RepositoryUrl>https://github.com/DVLKinoMan/Dvali.Orm.Tools.SqlServer</RepositoryUrl>
 		<PackageProjectUrl>https://github.com/DVLKinoMan/Dvali.Orm.Tools.SqlServer</PackageProjectUrl>
 		<PackageTags>sql-server;orm;code-generation;migrations;dotnet-tool</PackageTags>
-		<Version>1.1.7</Version>
+		<Version>1.1.8</Version>
 		<RootNamespace>Dvali.Orm.Tools.SqlServer</RootNamespace>
 	</PropertyGroup>
 

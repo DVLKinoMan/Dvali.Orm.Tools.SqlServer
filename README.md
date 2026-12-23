@@ -19,10 +19,10 @@ dotnet tool install --global Dvali.Orm.Tools.SqlServer
 To install the package built from this repository, from the repository root:
 
 ```powershell
-dotnet tool install --global Dvali.Orm.Tools.SqlServer --version 1.1.7 --add-source .\Dvali.Orm.Tools.SqlServer\nupkg
+dotnet tool install --global Dvali.Orm.Tools.SqlServer --version 1.1.8 --add-source .\Dvali.Orm.Tools.SqlServer\nupkg
 ```
 
-If the tool is already installed, use `dotnet tool update --global Dvali.Orm.Tools.SqlServer --version 1.1.7 --add-source .\Dvali.Orm.Tools.SqlServer\nupkg` instead. Rebuilding the target project alone does not update the global tool or its bundled DvlSql dependencies.
+If the tool is already installed, use `dotnet tool update --global Dvali.Orm.Tools.SqlServer --version 1.1.8 --add-source .\Dvali.Orm.Tools.SqlServer\nupkg` instead. Rebuilding the target project alone does not update the global tool or its bundled DvlSql dependencies.
 
 The executable is named `dvali`:
 
@@ -55,6 +55,23 @@ dvali code-first add-migration InitialCreate --project .
 ```
 
 The command writes migration code, a database model snapshot, and a `DbContext.cs` file into the project. If the model matches the snapshot, no migration is generated.
+
+String properties default to `nvarchar(max)` (size `-1`). Add `[Size(20)]` from `DvlSql.Domain` version 1.0.2 or later to the entity project for `nvarchar(20)`; database-first scaffolding emits the attribute for bounded strings. String primary keys must have a bounded size because SQL Server cannot index `nvarchar(max)`:
+
+```csharp
+using DvlSql.Domain;
+
+public class Product : DvlSqlEntityBase<string>
+{
+    [Size(32)]
+    public override string Id { get => base.Id; set => base.Id = value; }
+    [Size(20)]
+    public string Name { get; set; } = "";
+    public string? Description { get; set; } // nvarchar(max)
+}
+```
+
+Existing snapshots with an unspecified size can produce a migration to `nvarchar(max)`; review it before applying.
 
 New model snapshots automatically use plural table names: `Person` maps to `Persons`, `City` to `Cities`, and `[Name("PhoneNumber")]` to `PhoneNumbers`; already-plural names remain unchanged. Property-level `[Name]` attributes still specify exact column names. The convention is saved in the snapshot and used automatically for later migrations and the generated `DbContext`.
 

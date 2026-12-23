@@ -191,6 +191,20 @@ public static class EntityCodeGenerator
             result.Add(tableExpr);
         }
 
+        var tablesByName = result.ToDictionary(table => table.Name, StringComparer.OrdinalIgnoreCase);
+        foreach (var table in result)
+        foreach (var column in table.ColumnExpressions)
+        {
+            var foreignKey = column.ForeignKeyExpression;
+            if (foreignKey is null || !tablesByName.TryGetValue(foreignKey.ReferenceTableName, out var referencedTable))
+                continue;
+            var key = referencedTable.ColumnExpressions.FirstOrDefault(c => c.PrimaryKeyExpression is not null && c.AssociatedName == "Id");
+            if (key is not null && key.Name != foreignKey.ReferenceColumnName)
+                column.ForeignKeyExpression = new DvlSqlForeignKeyExpression(foreignKey.Name,
+                    foreignKey.AssociatedTableName ?? table.Name, foreignKey.ColumnName, foreignKey.ReferenceTableName,
+                    foreignKey.AssociatedColumnName ?? column.Name, key.Name);
+        }
+
         return result;
     }
 
@@ -202,8 +216,10 @@ public static class EntityCodeGenerator
     {
         var declaration = CSharpSyntaxTree.ParseText(fileContent).GetRoot().DescendantNodes()
             .OfType<ClassDeclarationSyntax>().Single(item => item.Identifier.ValueText == className);
-        var propertyNames = declaration.Members.OfType<PropertyDeclarationSyntax>()
-            .ToDictionary(property => property.Identifier.ValueText, property => GetMappedName(property.AttributeLists));
+        var properties = declaration.Members.OfType<PropertyDeclarationSyntax>()
+            .ToDictionary(property => property.Identifier.ValueText);
+        var propertyNames = properties.ToDictionary(pair => pair.Key, pair => GetMappedName(pair.Value.AttributeLists));
+        var propertySizes = properties.ToDictionary(pair => pair.Key, pair => GetDeclaredSize(pair.Value));
         var lines = fileContent.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
         var columns = new List<DvlSqlCreateColumnExpression>();
         var baseTypeMatch = System.Text.RegularExpressions.Regex.Match(
@@ -216,11 +232,16 @@ public static class EntityCodeGenerator
             if (!TryMapClrTypeToSqlType(idTypeName, out var idSqlType))
                 throw new InvalidOperationException($"Unsupported entity key type '{idTypeName}' in '{className}'.");
 
-            columns.Add(new DvlSqlCreateColumnExpression("Id", "Id")
+            var idSize = idSqlType == SqlDbType.NVarChar ? propertySizes.GetValueOrDefault("Id") ?? -1 : (int?)null;
+            if (idSqlType == SqlDbType.NVarChar && idSize == -1)
+                throw new InvalidOperationException($"String primary key '{className}.Id' needs a bounded [Size] because SQL Server cannot index nvarchar(max).");
+            var idColumnName = propertyNames.GetValueOrDefault("Id") ?? "Id";
+            columns.Add(new DvlSqlCreateColumnExpression(idColumnName, "Id")
             {
                 Type = idSqlType,
+                Size = idSize,
                 IsNull = false,
-                PrimaryKeyExpression = new DvlSqlPrimaryKeyExpression($"PK_{tableName}", "Id")
+                PrimaryKeyExpression = new DvlSqlPrimaryKeyExpression($"PK_{tableName}", idColumnName)
             });
         }
 
@@ -262,6 +283,7 @@ public static class EntityCodeGenerator
                 if (!string.Equals(existingColumn.Name, columnName, StringComparison.Ordinal))
                     throw new InvalidOperationException($"Mapping the inherited key '{className}.{propertyName}' to a different column is not supported.");
                 existingColumn.Type = sqlType;
+                existingColumn.Size = sqlType == SqlDbType.NVarChar ? propertySizes.GetValueOrDefault(propertyName) ?? -1 : null;
                 existingColumn.IsNull = clrType.EndsWith("?", StringComparison.Ordinal);
                 pendingForeignKeyClass = null;
                 pendingPrimaryKey = false;
@@ -271,11 +293,16 @@ public static class EntityCodeGenerator
             var column = new DvlSqlCreateColumnExpression(columnName, propertyName)
             {
                 Type = sqlType,
+                Size = sqlType == SqlDbType.NVarChar ? propertySizes.GetValueOrDefault(propertyName) ?? -1 : null,
                 IsNull = clrType.EndsWith("?", StringComparison.Ordinal)
             };
 
             if (pendingPrimaryKey)
+            {
+                if (column.Type == SqlDbType.NVarChar && column.Size == -1)
+                    throw new InvalidOperationException($"String primary key '{className}.{propertyName}' needs a bounded [Size] because SQL Server cannot index nvarchar(max).");
                 column.PrimaryKeyExpression = new DvlSqlPrimaryKeyExpression($"PK_{tableName}", columnName);
+            }
 
             if (pendingForeignKeyClass is not null)
             {
@@ -312,6 +339,28 @@ public static class EntityCodeGenerator
             !literal.IsKind(SyntaxKind.StringLiteralExpression) || string.IsNullOrWhiteSpace(literal.Token.ValueText))
             throw new InvalidOperationException("A Name attribute must contain one non-empty string literal.");
         return literal.Token.ValueText;
+    }
+
+    private static int? GetDeclaredSize(PropertyDeclarationSyntax property)
+    {
+        var attributes = property.AttributeLists.SelectMany(list => list.Attributes)
+            .Where(attribute => attribute.Name.ToString().Split('.').Last() is "Size" or "SizeAttribute")
+            .ToArray();
+        if (attributes.Length == 0)
+            return null;
+        if (attributes.Length != 1 || attributes[0].ArgumentList?.Arguments.Count != 1 ||
+            attributes[0].ArgumentList!.Arguments[0].NameEquals is not null)
+            throw new InvalidOperationException($"[Size] on '{property.Identifier.ValueText}' must contain one integer literal.");
+        var expression = attributes[0].ArgumentList!.Arguments[0].Expression;
+        var size = expression is PrefixUnaryExpressionSyntax unary && unary.IsKind(SyntaxKind.UnaryMinusExpression) &&
+                   unary.Operand is LiteralExpressionSyntax negative && negative.Token.Value is int negativeValue
+            ? -negativeValue
+            : expression is LiteralExpressionSyntax literal && literal.Token.Value is int value ? value : 0;
+        if (size != -1 && size <= 0)
+            throw new InvalidOperationException($"[Size] on '{property.Identifier.ValueText}' must be positive or -1.");
+        if (!TryMapClrTypeToSqlType(property.Type.ToString(), out var sqlType) || sqlType != SqlDbType.NVarChar)
+            throw new InvalidOperationException($"[Size] on '{property.Identifier.ValueText}' is only supported on string properties.");
+        return size;
     }
 
     private static bool TryMapClrTypeToSqlType(string clrType, out SqlDbType sqlType)
@@ -396,6 +445,17 @@ public static class EntityCodeGenerator
         sb.AppendLine($"public class {className} : {options.EntityBaseTypeName}<{pkClrType}>");
         sb.AppendLine("{");
 
+        if (pkColumn is { Size: > 0 } && pkClrType == "string")
+        {
+            if (!string.Equals(pkColumn.Name, "Id", StringComparison.Ordinal))
+                sb.AppendLine($"    [Name({SymbolDisplay.FormatLiteral(pkColumn.Name, true)})]");
+            sb.AppendLine($"    [Size({pkColumn.Size.Value})]");
+            sb.AppendLine("    [PrimaryKey]");
+            sb.AppendLine("    [AutoGenerated]");
+            sb.AppendLine("    public override string Id { get => base.Id; set => base.Id = value; }");
+            sb.AppendLine();
+        }
+
         var navProperties = new List<(string Type, string Name)>();
 
         foreach (var column in table.ColumnExpressions)
@@ -413,6 +473,8 @@ public static class EntityCodeGenerator
                 {
                     var fkClrType = MapSqlTypeToClr(column.Type!.Value, column.IsNull);
 
+                    if (fkClrType.TrimEnd('?') == "string" && column.Size is > 0)
+                        sb.AppendLine($"    [Size({column.Size.Value})]");
                     sb.AppendLine($"    [ForeignKey(typeof({refClassName}))]");
                     sb.AppendLine($"    public {fkClrType} {propName} {{ get; set; }}");
                     sb.AppendLine();
@@ -429,6 +491,8 @@ public static class EntityCodeGenerator
             }
 
             var scalarType = MapSqlTypeToClr(column.Type!.Value, column.IsNull);
+            if (scalarType.TrimEnd('?') == "string" && column.Size is > 0)
+                sb.AppendLine($"    [Size({column.Size.Value})]");
             if (column.DefaultExpression is not null)
             {
                 sb.AppendLine("    [AutoGenerated]");
