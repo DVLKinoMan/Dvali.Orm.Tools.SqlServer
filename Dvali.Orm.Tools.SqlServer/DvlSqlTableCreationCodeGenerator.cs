@@ -148,7 +148,8 @@ public static class DvlSqlTableCreationCodeGenerator
                 source.AppendLine($"            Size = {FormatNullable(column.Size)},");
                 source.AppendLine($"            Precision = {FormatNullable(column.Precision)},");
                 source.AppendLine($"            Scale = {FormatNullable(column.Scale)},");
-                source.AppendLine($"            IsNull = {column.IsNull.ToString().ToLowerInvariant()}");
+                source.AppendLine($"            IsNull = {column.IsNull.ToString().ToLowerInvariant()},");
+                source.AppendLine($"            IsIdentity = {column.IsIdentity.ToString().ToLowerInvariant()}");
                 source.AppendLine("        };");
 
                 if (column.PrimaryKeyExpression is not null)
@@ -218,6 +219,8 @@ public static class DvlSqlTableCreationCodeGenerator
         }
 
         source.AppendLine(column.IsNull ? "            .AsNull()" : "            .AsNotNull()");
+        if (column.IsIdentity)
+            source.AppendLine("            .AsIdentity()");
 
         if (column.PrimaryKeyExpression is not null)
             source.AppendLine($"            .AsPrimaryKey({ToStringLiteral(column.PrimaryKeyExpression.Name)})");
