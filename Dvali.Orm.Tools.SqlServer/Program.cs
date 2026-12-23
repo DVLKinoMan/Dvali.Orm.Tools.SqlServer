@@ -103,7 +103,7 @@ dbFirstCommand.SetHandler(async context =>
         : Path.GetFullPath(outputDirectory, projectDirectory);
     var namespaceName = context.ParseResult.GetValueForOption(namespaceOption);
     namespaceName = string.IsNullOrWhiteSpace(namespaceName)
-        ? $"{Path.GetFileName(projectDirectory)}.{Path.GetFileName(outputDirectory)}"
+        ? $"{await GetProjectRootNamespaceAsync(projectDirectory)}.{Path.GetFileName(outputDirectory)}"
         : namespaceName;
 
     await RunScaffoldAsync(
@@ -171,6 +171,38 @@ static string FindProjectDirectory(string? requestedDirectory)
         $"No project file was found in '{startDirectory}' or its parent directories. Run the command from a project directory or specify --project.");
 }
 
+static async Task<string> GetProjectRootNamespaceAsync(string projectDirectory)
+{
+    var projectFile = Directory.GetFiles(projectDirectory, "*.csproj", SearchOption.TopDirectoryOnly).FirstOrDefault()
+        ?? throw new FileNotFoundException($"No project file found under '{projectDirectory}'.");
+    using var process = new Process
+    {
+        StartInfo = new ProcessStartInfo("dotnet")
+        {
+            WorkingDirectory = projectDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        }
+    };
+    process.StartInfo.ArgumentList.Add("msbuild");
+    process.StartInfo.ArgumentList.Add(projectFile);
+    process.StartInfo.ArgumentList.Add("-getProperty:RootNamespace");
+    process.StartInfo.ArgumentList.Add("-nologo");
+    process.StartInfo.ArgumentList.Add("-verbosity:quiet");
+    process.Start();
+    var outputTask = process.StandardOutput.ReadToEndAsync();
+    var errorTask = process.StandardError.ReadToEndAsync();
+    await process.WaitForExitAsync();
+    var output = (await outputTask).Trim();
+    var error = (await errorTask).Trim();
+    if (process.ExitCode != 0)
+        throw new InvalidOperationException($"Could not determine the root namespace for '{projectFile}': {output}{Environment.NewLine}{error}");
+    if (string.IsNullOrWhiteSpace(output))
+        throw new InvalidOperationException($"The root namespace for '{projectFile}' is empty. Specify a namespace with --namespace.");
+    return output;
+}
+
 static string FindEntitiesDirectory(string projectDirectory)
 {
     var conventionalDirectory = Path.Combine(projectDirectory, "Entities");
@@ -187,25 +219,37 @@ static async Task GenerateMigrationSourceAsync(
 {
     ArgumentException.ThrowIfNullOrWhiteSpace(migrationName);
 
-    var currentTables = EntityCodeGenerator.GetOrderedTablesByDependencies(entitiesFolder);
     var snapshotPath = Path.Combine(outputFolder, "DatabaseModelSnapshot.cs");
-    if (deleteEntity is not null && !File.Exists(snapshotPath))
+    var hasSnapshot = File.Exists(snapshotPath);
+    var usePluralTables = !hasSnapshot || HasPluralTableNaming(snapshotPath);
+    if (deleteEntity is not null && !hasSnapshot)
         throw new InvalidOperationException("A database model snapshot is required to delete a column.");
+    var currentTables = EntityCodeGenerator.GetOrderedTablesByDependencies(entitiesFolder, usePluralTables);
     var entityNamespace = GetEntityNamespace(entitiesFolder);
     var contextSource = DbContextCodeGenerator.Generate(
         currentTables.Select(table => table.AssociatedName ?? table.Name),
         entityNamespace,
-        GetContextNamespace(entityNamespace));
+        GetContextNamespace(entityNamespace),
+        usePluralTables ? currentTables.ToDictionary(table => table.AssociatedName ?? table.Name, table => table.Name) : null);
     var timestamp = DateTime.UtcNow;
     var contextPath = Path.Combine(projectDirectory, "DbContext.cs");
     var contextFile = $"{GetGeneratedFileHeader(timestamp)}{Environment.NewLine}{contextSource}";
-    await File.WriteAllTextAsync(contextPath, contextFile);
+    if (!File.Exists(contextPath) || !(await File.ReadAllTextAsync(contextPath)).EndsWith($"{Environment.NewLine}{contextSource}", StringComparison.Ordinal))
+    {
+        await File.WriteAllTextAsync(contextPath, contextFile);
+        Console.WriteLine($"  wrote {contextPath}");
+    }
     var previousTables = File.Exists(snapshotPath)
         ? await LoadSnapshotExpressionsAsync(projectDirectory)
         : new List<DvlSqlCreateTableExpression>();
     var plan = deleteEntity is null ? null : DeleteColumnMigration.Prepare(projectDirectory, entitiesFolder, deleteEntity, deleteProperty!, previousTables, currentTables);
     var codeBuilder = new DvlSqlMsCodeBuilder("_transaction");
     var migrationBody = plan is null ? previousTables.GetMigrationCode(currentTables, codeBuilder) : DeleteColumnMigration.GenerateBody(plan, codeBuilder);
+    if (plan is null && string.IsNullOrWhiteSpace(migrationBody))
+    {
+        Console.WriteLine("No model changes detected. No migration was generated.");
+        return;
+    }
     var className = $"Migration_{timestamp:yyyyMMddHHmmss}_{ToIdentifier(migrationName)}";
     var source = $$"""
                  {{GetGeneratedFileHeader(timestamp)}}
@@ -246,7 +290,8 @@ static async Task GenerateMigrationSourceAsync(
     Directory.CreateDirectory(outputFolder);
     var outputPath = Path.Combine(outputFolder, $"{timestamp:yyyyMMddHHmmss}_{ToFileName(migrationName)}.cs");
     var snapshotSource = DvlSqlTableCreationCodeGenerator.Generate(currentTables, entityNamespace);
-    var snapshotFile = $"{GetGeneratedFileHeader(timestamp)}{Environment.NewLine}{snapshotSource}";
+    var namingMarker = usePluralTables ? $"{DvlSqlTableCreationCodeGenerator.PluralTableNamingMarker}{Environment.NewLine}" : string.Empty;
+    var snapshotFile = $"{GetGeneratedFileHeader(timestamp)}{Environment.NewLine}{namingMarker}{snapshotSource}";
     if (plan is null)
     {
         await File.WriteAllTextAsync(outputPath, source);
@@ -256,8 +301,10 @@ static async Task GenerateMigrationSourceAsync(
         DeleteColumnMigration.Apply(plan, outputPath, source, snapshotPath, snapshotFile);
     Console.WriteLine($"  wrote {outputPath}");
     Console.WriteLine($"  wrote {snapshotPath}");
-    Console.WriteLine($"  wrote {contextPath}");
 }
+
+static bool HasPluralTableNaming(string snapshotPath) =>
+    File.Exists(snapshotPath) && File.ReadLines(snapshotPath).Contains(DvlSqlTableCreationCodeGenerator.PluralTableNamingMarker, StringComparer.Ordinal);
 
 static async Task<List<DvlSqlCreateTableExpression>> LoadSnapshotExpressionsAsync(string projectDirectory)
 {
@@ -340,10 +387,16 @@ static async Task SyncDbContextFromEntitiesAsync(string projectDirectory)
         return;
 
     var entityNamespace = GetEntityNamespace(entitiesFolder);
+    var usePluralTables = HasPluralTableNaming(Path.Combine(projectDirectory, "Generated", "DatabaseModelSnapshot.cs"));
+    var tables = usePluralTables ? EntityCodeGenerator.GetOrderedTablesByDependencies(entitiesFolder, true) : null;
+    var entityNames = tables is null
+        ? entityMatches.Select(match => match.Groups[1].Value)
+        : tables.Select(table => table.AssociatedName ?? table.Name);
     var source = DbContextCodeGenerator.Generate(
-        entityMatches.Select(match => match.Groups[1].Value),
+        entityNames,
         entityNamespace,
-        GetContextNamespace(entityNamespace));
+        GetContextNamespace(entityNamespace),
+        tables?.ToDictionary(table => table.AssociatedName ?? table.Name, table => table.Name));
     var contextPath = Path.Combine(projectDirectory, "DbContext.cs");
     await File.WriteAllTextAsync(contextPath, $"{GetGeneratedFileHeader(DateTime.UtcNow)}{Environment.NewLine}{source}");
     Console.WriteLine($"  wrote {contextPath}");

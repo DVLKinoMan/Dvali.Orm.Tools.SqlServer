@@ -16,11 +16,12 @@
 		<RepositoryUrl>https://github.com/DVLKinoMan/Dvali.Orm.Tools.SqlServer</RepositoryUrl>
 		<PackageProjectUrl>https://github.com/DVLKinoMan/Dvali.Orm.Tools.SqlServer</PackageProjectUrl>
 		<PackageTags>sql-server;orm;code-generation;migrations;dotnet-tool</PackageTags>
-		<Version>1.1.2</Version>
+		<Version>1.1.7</Version>
 		<RootNamespace>Dvali.Orm.Tools.SqlServer</RootNamespace>
 	</PropertyGroup>
 
 	<ItemGroup>
+		<PackageReference Include="Humanizer.Core" Version="2.14.1" />
 		<PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="8.0.1" />
 		<PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="8.0.0" />
 		<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.2" />

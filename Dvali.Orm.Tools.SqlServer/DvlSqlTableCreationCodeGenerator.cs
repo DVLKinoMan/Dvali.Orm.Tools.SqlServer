@@ -9,6 +9,8 @@ namespace Dvali.Orm.Tools.SqlServer;
 /// <summary>Generates DvlSql source code for creating tables and their columns.</summary>
 public static class DvlSqlTableCreationCodeGenerator
 {
+    internal const string PluralTableNamingMarker = "// Dvali.Orm.Tools.SqlServer.TableNaming: Plural";
+
     private static readonly HashSet<string> Keywords = new(StringComparer.Ordinal)
     {
         "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked",

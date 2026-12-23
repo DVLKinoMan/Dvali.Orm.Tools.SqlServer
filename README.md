@@ -19,10 +19,10 @@ dotnet tool install --global Dvali.Orm.Tools.SqlServer
 To install the package built from this repository, from the repository root:
 
 ```powershell
-dotnet tool install --global Dvali.Orm.Tools.SqlServer --version 1.1.2 --add-source .\Dvali.Orm.Tools.SqlServer\nupkg
+dotnet tool install --global Dvali.Orm.Tools.SqlServer --version 1.1.7 --add-source .\Dvali.Orm.Tools.SqlServer\nupkg
 ```
 
-If the tool is already installed, use `dotnet tool update --global Dvali.Orm.Tools.SqlServer --version 1.1.2 --add-source .\Dvali.Orm.Tools.SqlServer\nupkg` instead.
+If the tool is already installed, use `dotnet tool update --global Dvali.Orm.Tools.SqlServer --version 1.1.7 --add-source .\Dvali.Orm.Tools.SqlServer\nupkg` instead. Rebuilding the target project alone does not update the global tool or its bundled DvlSql dependencies.
 
 The executable is named `dvali`:
 
@@ -44,7 +44,7 @@ A connection can be supplied under `ConnectionStrings` or `DvlContextOptions:Con
 dvali database-first --connection "Server=localhost;Database=AppDb;Trusted_Connection=True;TrustServerCertificate=True" --project . --output Entities --namespace MyApp.Entities
 ```
 
-By default, generated entities are written to `<project>/Entities`. Use `--ignore-schema` and `--ignore-table` to exclude schemas or tables; either option can be repeated.
+By default, generated entities are written to `<project>/Entities` and use the project's evaluated root namespace followed by `.Entities`. A custom output directory uses its final directory name as the suffix; `--namespace` overrides the generated namespace. Use `--ignore-schema` and `--ignore-table` to exclude schemas or tables; either option can be repeated.
 
 ### Generate a migration
 
@@ -54,9 +54,11 @@ With entity classes deriving from `DvlSqlEntityBase<TId>` under the project's `E
 dvali code-first add-migration InitialCreate --project .
 ```
 
-The command writes migration code, a database model snapshot, and a `DbContext.cs` file into the project. Entity and property `[Name("...")]` attributes specify the SQL table and column names; the CLR class and property names are used in generated C#.
+The command writes migration code, a database model snapshot, and a `DbContext.cs` file into the project. If the model matches the snapshot, no migration is generated.
 
-Review generated migrations before applying them, especially when an existing database or model snapshot is involved.
+New model snapshots automatically use plural table names: `Person` maps to `Persons`, `City` to `Cities`, and `[Name("PhoneNumber")]` to `PhoneNumbers`; already-plural names remain unchanged. Property-level `[Name]` attributes still specify exact column names. The convention is saved in the snapshot and used automatically for later migrations and the generated `DbContext`.
+
+Existing legacy snapshots keep their original table naming; existing tables are not automatically renamed. Generating a migration does not inspect the database, so review generated migrations before applying them, especially if creating a snapshot for an existing database.
 
 To remove an entity property and generate a matching column-drop migration:
 

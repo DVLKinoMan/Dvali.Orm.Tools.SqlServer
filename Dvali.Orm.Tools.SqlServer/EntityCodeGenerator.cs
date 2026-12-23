@@ -25,6 +25,7 @@
 using System.Data;
 using System.Text;
 using DvlSql.Expressions;
+using Humanizer;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -81,8 +82,9 @@ public static class EntityCodeGenerator
     /// where tables without dependencies are created first.
     /// </summary>
     /// <param name="entitiesFolder">Path to folder containing generated entity class files</param>
+    /// <param name="pluralizeTables">Whether to use plural table names.</param>
     /// <returns>Ordered list of DvlSqlCreateTableExpressions sorted by dependencies</returns>
-    public static List<DvlSqlCreateTableExpression> GetOrderedTablesByDependencies(string entitiesFolder)
+    public static List<DvlSqlCreateTableExpression> GetOrderedTablesByDependencies(string entitiesFolder, bool pluralizeTables = false)
     {
         if (!Directory.Exists(entitiesFolder))
             throw new DirectoryNotFoundException($"Entities folder not found: {entitiesFolder}");
@@ -113,6 +115,10 @@ public static class EntityCodeGenerator
             var declaration = declarations[0];
             var className = declaration.Identifier.ValueText;
             var tableName = GetMappedName(declaration.AttributeLists) ?? className;
+            if (pluralizeTables)
+                tableName = tableName.EndsWith("Person", StringComparison.OrdinalIgnoreCase)
+                    ? tableName + "s"
+                    : tableName.Pluralize(inputIsKnownToBeSingular: false);
             if (!tableNamesByClass.TryAdd(className, tableName))
                 throw new InvalidOperationException($"Multiple entity classes are named '{className}'.");
             if (!entityDataByTableName.TryAdd(tableName, (className, content)))
