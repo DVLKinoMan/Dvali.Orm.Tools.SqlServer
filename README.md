@@ -30,19 +30,45 @@ The executable is named `dvali`:
 dvali --help
 ```
 
-## Connection strings
+## Use the API's `appsettings.json`
 
-Database commands accept either `--connection` (or `-c`) or `--connection-name`. If neither is supplied, the tool reads configuration from the selected startup project (or the detected/current project): `appsettings.json`, `appsettings.{DOTNET_ENVIRONMENT}.json` (falling back to `ASPNETCORE_ENVIRONMENT` and then `Production`), and environment variables.
+You do not need to repeat a connection string on the command line when the API project already has one in `appsettings.json`. Database-first scaffolding and migration application can use the API configuration directly:
 
-A connection can be supplied under `ConnectionStrings` or `DvlContextOptions:ConnectionString`. When multiple connection strings are configured, select one with `--connection-name`. Use `--startup-project` to point to a project directory or `.csproj` containing the application configuration.
+```json
+{
+  "ConnectionStrings": {
+    "DefaultConnection": "Server=localhost;Database=AppDb;Trusted_Connection=True;TrustServerCertificate=True"
+  }
+}
+```
+
+From the solution or project setup, run commands without `--connection`, `--connection-name`, or `--startup-project` when the tool can detect the API project:
+
+```powershell
+dvali database-first --project . --output Entities --namespace MyApp.Entities
+dvali run migrations --project .
+```
+
+Code-first migration generation and controller generation do not require connection-string options:
+
+```powershell
+dvali code-first add-migration InitialCreate --project .
+dvali add-controllers --project .
+```
+
+For explicit control, database commands accept `--connection` (or `-c`) and `--connection-name`. If neither is supplied, the tool reads `appsettings.json`, `appsettings.{DOTNET_ENVIRONMENT}.json` (falling back to `ASPNETCORE_ENVIRONMENT` and then `Production`), and environment variables from the selected startup project or the detected/current project.
+
+A connection can be supplied under `ConnectionStrings` or `DvlContextOptions:ConnectionString`. When exactly one connection string is configured, it is used automatically. If several are configured, select one with `--connection-name`. Use `--startup-project` to point to a project directory or `.csproj` containing the application configuration.
 
 ## Commands
 
 ### Scaffold entities from a database
 
 ```powershell
-dvali database-first --connection "Server=localhost;Database=AppDb;Trusted_Connection=True;TrustServerCertificate=True" --project . --output Entities --namespace MyApp.Entities
+dvali database-first --project . --output Entities --namespace MyApp.Entities
 ```
+
+This uses the API project's `appsettings.json` or a detected single configured connection. To override that configuration explicitly, add `--connection "Server=..."` or `--connection-name DefaultConnection`.
 
 By default, generated entities are written to `<project>/Entities` and use the project's evaluated root namespace followed by `.Entities`. A custom output directory uses its final directory name as the suffix; `--namespace` overrides the generated namespace. Use `--ignore-schema` and `--ignore-table` to exclude schemas or tables; either option can be repeated.
 
@@ -90,10 +116,10 @@ This operation requires an existing model snapshot and no other pending model ch
 ### Apply migrations
 
 ```powershell
-dvali run migrations --project . --startup-project . --connection-name DefaultConnection
+dvali run migrations --project .
 ```
 
-Alternatively, pass `--connection "<connection-string>"` instead of `--connection-name`.
+Because the API's `appsettings.json` is used automatically, no connection option is needed for a single configured connection. Use `--startup-project ..\MyApp.Web` if the API project cannot be detected, `--connection-name DefaultConnection` to select one of several connections, or `--connection "<connection-string>"` to override configuration.
 
 ### Generate controllers
 
