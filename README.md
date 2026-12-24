@@ -70,7 +70,7 @@ dvali database-first --project . --output Entities --namespace MyApp.Entities
 
 This uses the API project's `appsettings.json` or a detected single configured connection. To override that configuration explicitly, add `--connection "Server=..."` or `--connection-name DefaultConnection`.
 
-By default, generated entities are written to `<project>/Entities` and use the project's evaluated root namespace followed by `.Entities`. A custom output directory uses its final directory name as the suffix; `--namespace` overrides the generated namespace. Use `--ignore-schema` and `--ignore-table` to exclude schemas or tables; either option can be repeated.
+By default, generated entities are written to `<project>/Entities` and use the project's evaluated root namespace followed by `.Entities`. A custom output directory uses its final directory name as the suffix; `--namespace` overrides the generated namespace. The `_MigrationHistories` and `MigrationHistory` tables are excluded automatically. Use `--ignore-schema` and `--ignore-table` to exclude other schemas or tables; either option can be repeated.
 
 ### Generate a migration
 
@@ -127,7 +127,23 @@ Because the API's `appsettings.json` is used automatically, no connection option
 dvali add-controllers --project . --startup-project ..\MyApp.Web
 ```
 
-The entity project defaults to the current project; the startup project defaults to the entity project.
+The entity project defaults to the current project; the startup project defaults to the entity project. Both controller generation commands skip the `MigrationHistory` entity; existing files are not removed.
+
+### Generate DTO classes and DTO controllers
+
+```powershell
+dvali add-dto-controllers --startup-project ..\MyApp.Web --entity-project .
+```
+
+This generates one `{EntityName}Dto` class for each entity and one `{EntityName}DtoController` in the startup project's `Controllers` folder. Controllers inherit `DvlControllerDtoBase` from `Dvali.Orm.SqlServer.Api`, which the startup project must reference. The current API project references `Microsoft.AspNetCore.Mvc.Core` 2.3.9, which has a [known high-severity vulnerability](https://github.com/advisories/GHSA-c35g-x539-955v); address that dependency before using it.
+
+By default, DTO classes are written to the startup project's `Features/DtoCommands` folder. Override the DTO project with `--project`, the DTO folder with `--folder`, or the entity source project with `--entity-project`:
+
+```powershell
+dvali add-dto-controllers --startup-project ..\MyApp.Web --entity-project ..\MyApp.Persistence --project ..\MyApp.Application --folder Features\Dtos
+```
+
+Entity-valued properties are generated as the corresponding DTO types, including inside collections and nullable types. Existing DTO and DTO-controller files are left unchanged; update or remove an existing DTO before regenerating it.
 
 ## Build and pack
 

@@ -61,6 +61,7 @@ public static class EntityCodeGenerator
         EntityGenerationOptions? options = null)
     {
         options ??= new EntityGenerationOptions();
+        tables = tables.Where(table => !MigrationRunner.IsHistoryTable(table.Name)).ToList();
 
         // table name -> generated class name (PascalCase, singularized)
         var classNames = tables.ToDictionary(t => t.Name, t => ToClassName(t.Name));

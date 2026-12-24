@@ -15,7 +15,7 @@ internal static class ControllerCodeGenerator
     {
         var entities = ReadEntities(entitiesDirectory);
         if (entities.Count == 0)
-            throw new InvalidOperationException($"No classes deriving from DvlSqlEntityBase<TId> were found under '{entitiesDirectory}'.");
+            throw new InvalidOperationException($"No eligible classes deriving from DvlSqlEntityBase<TId> were found under '{entitiesDirectory}'; MigrationHistory is excluded.");
 
         var controllerDirectory = Path.Combine(startupProjectDirectory, "Controllers");
         var sourceFiles = Directory.GetFiles(startupProjectDirectory, "*.cs", SearchOption.AllDirectories)
@@ -58,6 +58,9 @@ internal static class ControllerCodeGenerator
             var namespaceMatch = Regex.Match(source, @"\bnamespace\s+([\w.]+)\s*[;{]", RegexOptions.CultureInvariant);
             foreach (Match match in EntityPattern.Matches(source))
             {
+                if (MigrationRunner.IsHistoryEntity(match.Groups["name"].Value))
+                    continue;
+
                 entities.Add(new EntityModel(
                     match.Groups["name"].Value,
                     match.Groups["id"].Value.Trim(),
