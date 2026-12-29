@@ -42,7 +42,7 @@ You do not need to repeat a connection string on the command line when the API p
 From the solution or project setup, run commands without `--connection`, `--connection-name`, or `--startup-project` when the tool can detect the API project:
 
 ```powershell
-dvali database-first --project . --output Entities --namespace MyApp.Entities
+dvali database-first --project . --schema-name dbo --output Entities --namespace MyApp.Entities
 dvali run migrations --project .
 ```
 
@@ -64,12 +64,23 @@ Do not commit real passwords in `appsettings.json`. Set an environment variable 
 ### Scaffold entities from a database
 
 ```powershell
-dvali database-first --project . --output Entities --namespace MyApp.Entities
+dvali database-first --project . --schema-name dbo --output Entities --namespace MyApp.Entities
 ```
+
+`--schema-name` is required. Only the tables of that schema are generated, and the command fails if it finds none. A foreign key to a table in another schema becomes a plain property without a navigation property.
+
+Use `--ignore-table` to skip tables. It accepts several names and can be repeated:
+
+```powershell
+dvali database-first --project . --schema-name dbo --ignore-table Logs AuditEntries
+dvali database-first --project . --schema-name dbo --ignore-table Logs --ignore-table AuditEntries
+```
+
+The generated code does not contain the schema name. For a schema other than `dbo`, connect with a database user whose default schema is that schema.
 
 This uses the API project's `appsettings.json` or a detected single configured connection. To override that configuration explicitly, add `--connection "Server=..."` or `--connection-name DefaultConnection`.
 
-By default, generated entities are written to `<project>/Entities` and use the project's evaluated root namespace followed by `.Entities`. A custom output directory uses its final directory name as the suffix; `--namespace` overrides the generated namespace. The `_MigrationHistories` and `MigrationHistory` tables are excluded automatically. Use `--ignore-schema` and `--ignore-table` to exclude other schemas or tables; either option can be repeated.
+By default, generated entities are written to `<project>/Entities` and use the project's evaluated root namespace followed by `.Entities`. A custom output directory uses its final directory name as the suffix; `--namespace` overrides the generated namespace. The `_MigrationHistories` and `MigrationHistory` tables are excluded automatically.
 
 ### Generate a migration
 
@@ -157,5 +168,5 @@ dotnet pack .\Dvali.Orm.Tools.SqlServer\Dvali.Orm.Tools.SqlServer.csproj -c Rele
 The NuGet package is written to `Dvali.Orm.Tools.SqlServer/nupkg`. To try that build instead of the released one:
 
 ```powershell
-dotnet tool install --global Dvali.Orm.Tools.SqlServer --version 1.0.1 --add-source .\Dvali.Orm.Tools.SqlServer\nupkg
+dotnet tool install --global Dvali.Orm.Tools.SqlServer --version 1.1.0 --add-source .\Dvali.Orm.Tools.SqlServer\nupkg
 ```

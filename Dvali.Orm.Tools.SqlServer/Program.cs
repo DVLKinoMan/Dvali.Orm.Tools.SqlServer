@@ -73,11 +73,8 @@ var connectionNameOption = new Option<string?>("--connection-name", "Name in Con
 var startupOption = new Option<string?>("--startup-project", "Application project containing appsettings.json");
 var outputOption = new Option<string?>(new[] { "--output", "-o" }, "Entity output directory; defaults to <project>/Entities");
 var namespaceOption = new Option<string?>(new[] { "--namespace", "-n" }, "Namespace for generated entity classes");
-var ignoredSchemasOption = new Option<string[]>("--ignore-schema", "Schema name to exclude")
-{
-    AllowMultipleArgumentsPerToken = true
-};
-var ignoredTablesOption = new Option<string[]>("--ignore-table", "Table name to exclude")
+var schemaNameOption = new Option<string>("--schema-name", "Schema whose tables are generated") { IsRequired = true };
+var ignoredTablesOption = new Option<string[]>("--ignore-table", "Table names to exclude; accepts several names separated by spaces and can be repeated")
 {
     AllowMultipleArgumentsPerToken = true
 };
@@ -90,7 +87,7 @@ var dbFirstCommand = new Command("database-first", "Generate entity classes from
     startupOption,
     outputOption,
     namespaceOption,
-    ignoredSchemasOption,
+    schemaNameOption,
     ignoredTablesOption,
     dbFirstProjectOption
 };
@@ -113,9 +110,8 @@ dbFirstCommand.SetHandler(async context =>
             context.ParseResult.GetValueForOption(startupOption)),
         outputDirectory,
         namespaceName,
-        context.ParseResult.GetValueForOption(ignoredSchemasOption) ?? Array.Empty<string>(),
-        (context.ParseResult.GetValueForOption(ignoredTablesOption) ?? Array.Empty<string>())
-            .Select(table => ((string?)null, table)).ToArray());
+        context.ParseResult.GetValueForOption(schemaNameOption)!,
+        context.ParseResult.GetValueForOption(ignoredTablesOption) ?? Array.Empty<string>());
 });
 
 var controllersProjectOption = new Option<string?>("--project", "Project directory containing entity classes; defaults to the current project");
@@ -465,26 +461,16 @@ static async Task RunScaffoldAsync(
     string connectionString,
     string outputFolder,
     string namespaceName,
-    string[] ignoredSchemas,
-    (string? SchemaName, string TableName)[] ignoredTables)
+    string schemaName,
+    string[] ignoredTables)
 {
-    Console.WriteLine("Reading schema (sqlserver)...");
-    var dvlSql = new DvlSqlMs(new() { ConnectionString = connectionString });
-    var tables = await dvlSql.GetAllTablesAsync();
+    Console.WriteLine($"Reading schema '{schemaName}' (sqlserver)...");
+    var tables = await SchemaReader.GetTablesAsync(connectionString, schemaName);
+    if (tables.Count == 0)
+        throw new InvalidOperationException($"No tables were found in schema '{schemaName}'. Check the --schema-name value and the database permissions.");
 
-    if (ignoredSchemas.Length > 0)
-    {
-        var filter = new HashSet<string>(ignoredSchemas, StringComparer.OrdinalIgnoreCase);
-        tables = tables.Where(table => !filter.Contains(table.SchemaName ?? string.Empty)).ToList();
-    }
-
-    if (ignoredTables.Length > 0)
-    {
-        var filter = new HashSet<(string? SchemaName, string TableName)>(ignoredTables);
-        tables = tables
-            .Where(table => !filter.Contains((table.SchemaName, table.Name)) && !filter.Contains((null, table.Name)))
-            .ToList();
-    }
+    var ignored = new HashSet<string>(ignoredTables, StringComparer.OrdinalIgnoreCase);
+    tables = tables.Where(table => !ignored.Contains(table.Name)).ToList();
 
     var entities = EntityCodeGenerator.Generate(tables, new EntityGenerationOptions { Namespace = namespaceName });
     var contextSource = DbContextCodeGenerator.Generate(

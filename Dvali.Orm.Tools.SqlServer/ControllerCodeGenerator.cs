@@ -316,7 +316,7 @@ internal static class ControllerCodeGenerator
         var declaration = root.DescendantNodes().OfType<ClassDeclarationSyntax>().First();
         var controllerNamespace = declaration.Ancestors().OfType<BaseNamespaceDeclarationSyntax>()
             .FirstOrDefault()?.Name.ToString();
-        var required = new List<string> { "Dvali.Orm", "Microsoft.AspNetCore.Mvc" };
+        var required = new List<string> { "Dvali.Orm", "Dvali.Orm.SqlServer.Api", "Microsoft.AspNetCore.Mvc" };
         if (!string.IsNullOrWhiteSpace(entityNamespace) &&
             !string.Equals(entityNamespace, controllerNamespace, StringComparison.Ordinal))
             required.Add(entityNamespace);
@@ -340,6 +340,7 @@ internal static class ControllerCodeGenerator
         var controllerNamespace = GetControllerNamespace(entity.Namespace, startupProjectDirectory);
         var source = new StringBuilder();
         source.AppendLine("using Dvali.Orm;");
+        source.AppendLine("using Dvali.Orm.SqlServer.Api;");
         source.AppendLine("using Microsoft.AspNetCore.Mvc;");
         if (!string.IsNullOrWhiteSpace(entity.Namespace) &&
             !string.Equals(entity.Namespace, controllerNamespace, StringComparison.Ordinal))
