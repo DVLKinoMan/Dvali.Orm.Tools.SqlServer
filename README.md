@@ -80,7 +80,7 @@ The generated code does not contain the schema name. For a schema other than `db
 
 This uses the API project's `appsettings.json` or a detected single configured connection. To override that configuration explicitly, add `--connection "Server=..."` or `--connection-name DefaultConnection`.
 
-By default, generated entities are written to `<project>/Entities` and use the project's evaluated root namespace followed by `.Entities`. A custom output directory uses its final directory name as the suffix; `--namespace` overrides the generated namespace. The `_MigrationHistories` and `MigrationHistory` tables are excluded automatically.
+By default, generated entities are written to `<project>/Entities` and use the project's evaluated root namespace followed by `.Entities`. Each file is named after its entity class, in the singular: the table `Persons` becomes the class `Person` in `Person.cs`. A custom output directory uses its final directory name as the suffix; `--namespace` overrides the generated namespace. The `_MigrationHistories` and `MigrationHistory` tables are excluded automatically.
 
 ### Generate a migration
 
@@ -168,5 +168,5 @@ dotnet pack .\Dvali.Orm.Tools.SqlServer\Dvali.Orm.Tools.SqlServer.csproj -c Rele
 The NuGet package is written to `Dvali.Orm.Tools.SqlServer/nupkg`. To try that build instead of the released one:
 
 ```powershell
-dotnet tool install --global Dvali.Orm.Tools.SqlServer --version 1.1.0 --add-source .\Dvali.Orm.Tools.SqlServer\nupkg
+dotnet tool install --global Dvali.Orm.Tools.SqlServer --version 1.1.1 --add-source .\Dvali.Orm.Tools.SqlServer\nupkg
 ```
