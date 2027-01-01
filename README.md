@@ -168,5 +168,5 @@ dotnet pack .\Dvali.Orm.Tools.SqlServer\Dvali.Orm.Tools.SqlServer.csproj -c Rele
 The NuGet package is written to `Dvali.Orm.Tools.SqlServer/nupkg`. To try that build instead of the released one:
 
 ```powershell
-dotnet tool install --global Dvali.Orm.Tools.SqlServer --version 1.1.1 --add-source .\Dvali.Orm.Tools.SqlServer\nupkg
+dotnet tool install --global Dvali.Orm.Tools.SqlServer --version 1.2.0 --add-source .\Dvali.Orm.Tools.SqlServer\nupkg
 ```

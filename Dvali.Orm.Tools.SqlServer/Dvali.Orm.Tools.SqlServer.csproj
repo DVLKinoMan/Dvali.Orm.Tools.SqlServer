@@ -20,8 +20,9 @@
 		<RepositoryType>git</RepositoryType>
 		<PackageProjectUrl>https://github.com/DVLKinoMan/Dvali.Orm.Tools.SqlServer</PackageProjectUrl>
 		<PackageTags>sql-server;orm;code-generation;migrations;dotnet-tool</PackageTags>
-		<Version>1.1.1</Version>
+		<Version>1.2.0</Version>
 		<RootNamespace>Dvali.Orm.Tools.SqlServer</RootNamespace>
+		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -35,7 +36,7 @@
 
 	<ItemGroup>
 		<PackageReference Include="DvlSql" Version="4.3.12" />
-		<PackageReference Include="DvlSql.Domain" Version="1.0.0" />
+		<PackageReference Include="DvlSql.Domain" Version="1.1.0" />
 		<PackageReference Include="DvlSql.Extensions" Version="4.3.12" />
 		<PackageReference Include="DvlSql.SqlServer" Version="4.3.12" />
 	</ItemGroup>
