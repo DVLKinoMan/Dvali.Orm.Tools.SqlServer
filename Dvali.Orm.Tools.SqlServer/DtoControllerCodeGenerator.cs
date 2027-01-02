@@ -13,7 +13,7 @@ internal static class DtoControllerCodeGenerator
         RegexOptions.CultureInvariant);
 
     public static async Task GenerateAsync(string entityProjectDirectory, string startupProjectDirectory,
-        string dtoProjectDirectory, string? dtoFolder)
+        string dtoProjectDirectory, string? dtoFolder, EndpointSelection? selection = null)
     {
         var entityDirectory = FindEntitiesDirectory(entityProjectDirectory);
         var entities = ReadEntities(entityDirectory, entityProjectDirectory);
@@ -50,12 +50,13 @@ internal static class DtoControllerCodeGenerator
             if (!File.Exists(controllerPath))
             {
                 await File.WriteAllTextAsync(controllerPath,
-                    GenerateController(entity, dtoName, dtoNamespace, controllerName, startupProjectDirectory));
+                    GenerateController(entity, dtoName, dtoNamespace, controllerName, startupProjectDirectory, selection));
                 Console.WriteLine($"  wrote {controllerPath}");
             }
             else
             {
-                Console.WriteLine($"  exists {controllerPath}");
+                Console.WriteLine($"  exists {controllerPath}" +
+                    (selection is null ? string.Empty : " (not changed: --open and --authorize were NOT applied)"));
             }
         }
     }
@@ -132,7 +133,7 @@ internal static class DtoControllerCodeGenerator
     }
 
     private static string GenerateController(EntityModel entity, string dtoName, string? dtoNamespace,
-        string controllerName, string startupProjectDirectory)
+        string controllerName, string startupProjectDirectory, EndpointSelection? selection)
     {
         var controllerNamespace = GetStartupNamespace(startupProjectDirectory);
         controllerNamespace = string.IsNullOrWhiteSpace(controllerNamespace) ? "Controllers" : $"{controllerNamespace}.Controllers";
@@ -151,8 +152,11 @@ internal static class DtoControllerCodeGenerator
         source.AppendLine("[ApiController]");
         source.AppendLine("[Route(\"[controller]\")]");
         source.AppendLine($"public class {controllerName}(ICommandDtoRepository<{dtoName}, {entity.Name}, {entity.IdType}> repository)");
-        source.AppendLine($"    : DvlControllerDtoBase<{dtoName}, {entity.Name}, {entity.IdType}>(repository)");
+        source.AppendLine($"    : {(selection is null ? "DvlControllerDtoBase" : "DvlEndpointsControllerDtoBase")}<{dtoName}, {entity.Name}, {entity.IdType}>(repository)"
+                          + string.Concat(selection?.Interfaces.Select(name => $", {name}") ?? Array.Empty<string>()));
         source.AppendLine("{");
+        foreach (var (_, propertySource) in selection?.RoleProperties ?? Array.Empty<(string, string)>())
+            source.AppendLine($"    {propertySource}");
         source.AppendLine("}");
         return source.ToString();
     }

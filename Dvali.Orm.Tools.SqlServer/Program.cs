@@ -116,17 +116,32 @@ dbFirstCommand.SetHandler(async context =>
 
 var controllersProjectOption = new Option<string?>("--project", "Project directory containing entity classes; defaults to the current project");
 var controllersStartupProjectOption = new Option<string?>("--startup-project", "Application project where controllers are generated; defaults to --project");
+var openEndpointsOption = new Option<string[]>("--open", "Endpoints to expose without a role: view, add, edit, delete")
+{
+    AllowMultipleArgumentsPerToken = true,
+    Arity = ArgumentArity.OneOrMore
+};
+var authorizedEndpointsOption = new Option<string[]>("--authorize", "Endpoints to expose to a role: view, add, edit, delete; name other roles with \"edit=Admin,Manager\"")
+{
+    AllowMultipleArgumentsPerToken = true,
+    Arity = ArgumentArity.OneOrMore
+};
 var addControllersCommand = new Command("add-controllers", "Generate or update custom controllers for entity classes")
 {
     controllersProjectOption,
-    controllersStartupProjectOption
+    controllersStartupProjectOption,
+    openEndpointsOption,
+    authorizedEndpointsOption
 };
 addControllersCommand.SetHandler(async context =>
 {
     var entityProjectDirectory = FindProjectDirectory(context.ParseResult.GetValueForOption(controllersProjectOption));
     var startupProjectDirectory = FindProjectDirectory(
         context.ParseResult.GetValueForOption(controllersStartupProjectOption) ?? entityProjectDirectory);
-    await ControllerCodeGenerator.GenerateAsync(FindEntitiesDirectory(entityProjectDirectory), startupProjectDirectory);
+    await ControllerCodeGenerator.GenerateAsync(FindEntitiesDirectory(entityProjectDirectory), startupProjectDirectory,
+        EndpointSelection.Parse(
+            context.ParseResult.GetValueForOption(openEndpointsOption),
+            context.ParseResult.GetValueForOption(authorizedEndpointsOption)));
 });
 
 var dtoProjectOption = new Option<string?>("--project", "Project where DTO classes are generated; defaults to the startup project");
@@ -138,7 +153,9 @@ var addDtoControllersCommand = new Command("add-dto-controllers", "Generate DTO 
     dtoProjectOption,
     dtoStartupProjectOption,
     dtoEntityProjectOption,
-    dtoFolderOption
+    dtoFolderOption,
+    openEndpointsOption,
+    authorizedEndpointsOption
 };
 addDtoControllersCommand.SetHandler(async context =>
 {
@@ -153,7 +170,10 @@ addDtoControllersCommand.SetHandler(async context =>
         entityProjectDirectory,
         startupProjectDirectory,
         dtoProjectDirectory,
-        context.ParseResult.GetValueForOption(dtoFolderOption));
+        context.ParseResult.GetValueForOption(dtoFolderOption),
+        EndpointSelection.Parse(
+            context.ParseResult.GetValueForOption(openEndpointsOption),
+            context.ParseResult.GetValueForOption(authorizedEndpointsOption)));
 });
 
 var rootCommand = new RootCommand("DvlSql SQL Server code-first and database-first tools")

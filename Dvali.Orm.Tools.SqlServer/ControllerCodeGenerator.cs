@@ -7,11 +7,15 @@ namespace Dvali.Orm.Tools.SqlServer;
 
 internal static class ControllerCodeGenerator
 {
+    private const string ControllerBase = "DvlControllerBase";
+    private const string EndpointsControllerBase = "DvlEndpointsControllerBase";
+
     private static readonly Regex EntityPattern = new(
         @"\bclass\s+(?<name>\w+)\s*:\s*(?:[\w.]+\.)?DvlSqlEntityBase\s*<\s*(?<id>[^>]+)\s*>",
         RegexOptions.CultureInvariant);
 
-    public static async Task GenerateAsync(string entitiesDirectory, string startupProjectDirectory)
+    public static async Task GenerateAsync(string entitiesDirectory, string startupProjectDirectory,
+        EndpointSelection? selection = null)
     {
         var entities = ReadEntities(entitiesDirectory);
         if (entities.Count == 0)
@@ -28,7 +32,7 @@ internal static class ControllerCodeGenerator
             var existing = FindController(sourceFiles, controllerName);
             if (existing is not null)
             {
-                var updatedSource = UpdateController(existing.Value.Source, controllerName, entity);
+                var updatedSource = UpdateController(existing.Value.Source, controllerName, entity, selection);
                 if (!string.Equals(updatedSource, existing.Value.Source, StringComparison.Ordinal))
                     await File.WriteAllTextAsync(existing.Value.Path, updatedSource);
                 Console.WriteLine($"  updated {existing.Value.Path}");
@@ -40,7 +44,7 @@ internal static class ControllerCodeGenerator
             if (File.Exists(controllerPath))
                 throw new IOException($"Cannot generate controller '{controllerName}': '{controllerPath}' already exists but does not declare that class.");
 
-            var source = GenerateController(entity, controllerName, startupProjectDirectory);
+            var source = GenerateController(entity, controllerName, startupProjectDirectory, selection);
             await File.WriteAllTextAsync(controllerPath, source);
             Console.WriteLine($"  wrote {controllerPath}");
         }
@@ -90,7 +94,8 @@ internal static class ControllerCodeGenerator
         return null;
     }
 
-    private static string UpdateController(string source, string controllerName, EntityModel entity)
+    private static string UpdateController(string source, string controllerName, EntityModel entity,
+        EndpointSelection? selection)
     {
         var root = CSharpSyntaxTree.ParseText(source, ParseOptions).GetCompilationUnitRoot();
         var declaration = root.DescendantNodes().OfType<ClassDeclarationSyntax>()
@@ -100,9 +105,14 @@ internal static class ControllerCodeGenerator
             throw new InvalidOperationException($"Controller '{controllerName}' has no complete class body and cannot be updated.");
 
         var repositoryType = $"IDvlRepository<{entity.Name}, {entity.IdType}>";
-        var baseType = $"DvlControllerBase<{entity.Name}, {entity.IdType}>";
-        var retainedInterfaces = GetRetainedInterfaces(declaration);
+        // Without a selection, a controller keeps the endpoints and roles it already has
+        var selectsEndpoints = selection is not null ||
+            declaration.BaseList?.Types.Any(type => GetTypeName(type) == EndpointsControllerBase) == true;
+        var baseType = $"{(selectsEndpoints ? EndpointsControllerBase : ControllerBase)}<{entity.Name}, {entity.IdType}>";
+        var retainedInterfaces = GetRetainedInterfaces(declaration, selection);
         var edits = new List<SourceEdit>();
+        if (selection is not null)
+            AddRolePropertyEdits(source, declaration, selection, edits);
         var primaryConstructor = declaration.ParameterList is not null;
         string repositoryName;
         string? primaryParameters = null;
@@ -266,17 +276,43 @@ internal static class ControllerCodeGenerator
         edits.Add(new SourceEdit(closeBrace, 0, constructorText));
     }
 
-    private static List<string> GetRetainedInterfaces(ClassDeclarationSyntax declaration)
+    private static void AddRolePropertyEdits(
+        string source,
+        ClassDeclarationSyntax declaration,
+        EndpointSelection selection,
+        List<SourceEdit> edits)
     {
-        var retained = new List<string>();
+        var added = string.Empty;
+        foreach (var (name, propertySource) in selection.RoleProperties)
+        {
+            var existing = declaration.Members.OfType<PropertyDeclarationSyntax>()
+                .FirstOrDefault(property => property.Identifier.ValueText == name);
+            if (existing is not null)
+                edits.Add(new SourceEdit(existing.SpanStart, existing.Span.Length, propertySource));
+            else
+                added += $"{GetNewLine(source)}{GetDeclarationIndentation(source, declaration)}    {propertySource}";
+        }
+
+        if (added.Length > 0)
+            edits.Add(new SourceEdit(declaration.OpenBraceToken.Span.End, 0, added));
+    }
+
+    private static string GetTypeName(BaseTypeSyntax baseType) =>
+        baseType.ToString().Split('(')[0].Trim().Split('<')[0].Split('.').Last();
+
+    private static List<string> GetRetainedInterfaces(ClassDeclarationSyntax declaration, EndpointSelection? selection)
+    {
+        var retained = new List<string>(selection?.Interfaces ?? Array.Empty<string>());
         if (declaration.BaseList is null)
             return retained;
 
         foreach (var baseType in declaration.BaseList.Types)
         {
             var text = baseType.ToString();
-            var typeName = text.Split('(')[0].Trim().Split('<')[0].Split('.').Last();
-            if (typeName is "ControllerBase" or "Controller" or "DvlControllerBase" or "object")
+            var typeName = GetTypeName(baseType);
+            if (typeName is "ControllerBase" or "Controller" or ControllerBase or EndpointsControllerBase or "object")
+                continue;
+            if (selection is not null && EndpointSelection.IsEndpointInterface(typeName))
                 continue;
             if (!typeName.StartsWith("I", StringComparison.Ordinal))
                 throw new InvalidOperationException($"Controller '{declaration.Identifier.ValueText}' inherits from '{typeName}'. It must be removed or converted to an interface before adding DvlControllerBase.");
@@ -335,7 +371,8 @@ internal static class ControllerCodeGenerator
         return source.Insert(insertionPoint, usingText);
     }
 
-    private static string GenerateController(EntityModel entity, string controllerName, string startupProjectDirectory)
+    private static string GenerateController(EntityModel entity, string controllerName, string startupProjectDirectory,
+        EndpointSelection? selection)
     {
         var controllerNamespace = GetControllerNamespace(entity.Namespace, startupProjectDirectory);
         var source = new StringBuilder();
@@ -354,8 +391,11 @@ internal static class ControllerCodeGenerator
         source.AppendLine("[ApiController]");
         source.AppendLine("[Route(\"[controller]\")]");
         source.AppendLine($"public class {controllerName}(IDvlRepository<{entity.Name}, {entity.IdType}> repository)");
-        source.AppendLine($"    : DvlControllerBase<{entity.Name}, {entity.IdType}>(repository)");
+        source.AppendLine($"    : {(selection is null ? ControllerBase : EndpointsControllerBase)}<{entity.Name}, {entity.IdType}>(repository)"
+                          + string.Concat(selection?.Interfaces.Select(name => $", {name}") ?? Array.Empty<string>()));
         source.AppendLine("{");
+        foreach (var (_, propertySource) in selection?.RoleProperties ?? Array.Empty<(string, string)>())
+            source.AppendLine($"    {propertySource}");
         source.AppendLine("}");
         return source.ToString();
     }
